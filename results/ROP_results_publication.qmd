@@ -1,0 +1,86 @@
+---
+title: "Sildenafil and ROP Analysis"
+author: "Sina Azadnajafabad, MD, MPH"
+date: "April 5, 2026"
+date-modified: last-modified
+format: 
+  html: 
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    theme: cosmo
+    code-fold: false
+    fig-width: 10
+    fig-height: 12
+    fig-align: center
+    fig-cap-location: bottom
+    embed-resources: true
+  docx: 
+    reference-doc: custom-reference-doc.docx
+    highlight-style: arrow
+    mainfont: Arial
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    fig-width: 8
+    fig-height: 10
+    fig-align: center
+execute: 
+  echo: false
+  error: false
+  warning: false
+  message: false
+  output: true
+---
+
+{{< pagebreak >}}
+
+## Table 1
+
+Newborn characteristics and morbidities.
+
+```{r}
+table1 <- readRDS("../data/table1.rds")
+
+table1
+
+```
+
+{{< pagebreak >}}
+
+## Table 2
+
+Maternal Characteristics of Neonates.
+
+```{r}
+table2 <- readRDS("../data/table2.rds")
+
+table2
+
+```
+
+{{< pagebreak >}}
+
+## Table 3
+
+Details of retinopathy of prematurity examination between study groups.
+
+```{r}
+table3 <- readRDS("../data/table3.rds")
+
+table3
+
+```
+
+{{< pagebreak >}}
+
+## Table 4
+
+Results of the Adjusted Multivariable Poisson Regression
+
+```{r}
+table4 <- readRDS("../data/table4.rds")
+
+table4
+
+```

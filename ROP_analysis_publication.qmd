@@ -1,0 +1,526 @@
+---
+title: "Sildenafil and ROP Analysis"
+author: "Sina Azadnajafabad, MD, MPH"
+date: "April 5, 2026"
+---
+
+## packages
+
+```{r}
+# load packages
+pacman::p_load(
+  pacman,
+  rio,
+  tidyverse,
+  rlang,
+  summarytools,
+  descriptr,
+  rstatix,
+  gtsummary,
+  gt,
+  epiR,
+  sandwich,
+  lmtest
+)
+
+# set options for summarytools::dfSummary()
+st_options(dfSummary.graph.col = FALSE)
+
+```
+
+## import & clean data
+
+Steps of data cleaning and preparing for analysis:
+
+1. renaming the column names
+2. generating a gestational categorical variable based on gest_age equal or less than 28 coded as "extremely preterm", and gest_age greater than 28 coded as "preterm".
+3. all non-numerical variables that could be converted to factors (like those with 0 & 1 values) with specific levels were converted, and levels and labels were assigned.
+4. based on the "rop_stage" variable, I defined the dichotomous "rop" variable as: stage 0 coded as rop negative, and stages greater than 0 was coded rop positive.
+5. the recorded ROP stage "1-2" was changed to stage "2".
+6. similar to rop_stage, recoded rop_zone values 1-2 to 2 and 2-3 to 3 for the sake of consistency.
+
+```{r}
+# import
+rop_data <- import("data/Thesis database_2.xlsx", which = 1)
+
+glimpse(rop_data)
+
+# clean and transform raw data
+df <- rop_data |>
+  rename(
+    id = ID,
+    group = Gr,
+    gest_age = `Gestational age B (days)`,
+    gender = `Gender B`,
+    weight_gr = `Weight B (gr)`,
+    apgar_1 = `Apgar score min1`,
+    ghol = `Tedade ghol`,
+    intubation_days = `Inubation (days)`,
+    nippv_days = `NIPPV (days)`,
+    pphn = PPHN,
+    bpd = BPD,
+    rds = RDS,
+    anemia = Anemia,
+    sepsis = Sepsis,
+    nec = NEC,
+    ivh = IVH,
+    packedcell_n = `tedad tazrigh Packed cell`,
+    surfactant_cc = `Surfactant (CC)`,
+    rop_zone = `ROP Zone`,
+    rop_stage = `ROP Stage`,
+    plus = Plus,
+    therapy_need = `Therapy need`,
+    age_m_year = `age M (year)`,
+    g_m = `G number M`,
+    ab_m = `Ab number M`,
+    ivf = IVF,
+    preeclampsia = `Pre aclampcia`,
+    gdm = GDM,
+    ante_steriods = `Use of ante Stroids`
+  ) |>
+  mutate(
+    gest_age_cat = case_when(
+      gest_age <= 28 ~ "Extremely preterm (≤28 week)",
+      gest_age > 28 ~ "Preterm (>28 week)"
+    ),
+
+    rop = case_when(
+      rop_stage == 0 ~ 0,
+      rop_stage != 0 ~ 1,
+      .default = NA
+    ),
+
+    rop_stage = case_when(
+      rop_stage == "1-2" ~ "2",
+      .default = as.character(rop_stage)
+    ),
+
+    rop_zone = case_when(
+      rop_zone == "1-2" ~ "2",
+      rop_zone == "2-3" ~ "3",
+      .default = as.character(rop_zone)
+    )
+  ) |>
+  mutate(
+    group = factor(case_when(
+      group == 0 ~ "Sildenafil-unexposed",
+      group == 1 ~ "Sildenafil-exposed"
+    ), 
+    levels = c("Sildenafil-unexposed", "Sildenafil-exposed")
+      ),
+    gender = factor(gender, levels = c(0, 1), labels = c("Female", "Male")),
+    apgar_1 = as.numeric(apgar_1),
+    ghol = factor(ghol, levels = c(1, 2, 3)),
+    pphn = factor(pphn, levels = c(0, 1), labels = c("no", "yes")),
+    bpd = factor(bpd, levels = c(0, 1), labels = c("no", "yes")),
+    rds = factor(rds, levels = c(0, 1), labels = c("no", "yes")),
+    anemia = factor(anemia, levels = c(0, 1), labels = c("no", "yes")),
+    sepsis = factor(sepsis, levels = c(0, 1), labels = c("no", "yes")),
+    nec = factor(nec, levels = c(0, 1), labels = c("no", "yes")),
+    ivh = factor(ivh, levels = c(0, 1), labels = c("no", "yes")),
+    rop_zone = factor(rop_zone),
+    rop_stage = factor(rop_stage),
+    plus = factor(
+      plus,
+      levels = c(0, 1, 2),
+      labels = c("No", "Yes", "Pre plus")
+    ),
+    therapy_need = factor(
+      therapy_need,
+      levels = c(0, 1),
+      labels = c("no", "yes")
+    ),
+    ivf = factor(ivf, levels = c(0, 1), labels = c("no", "yes")),
+    preeclampsia = factor(
+      preeclampsia,
+      levels = c(0, 1),
+      labels = c("no", "yes")
+    ),
+    gdm = factor(gdm, levels = c(0, 1), labels = c("no", "yes")),
+    ante_steriods = factor(
+      ante_steriods,
+      levels = c(0, 1),
+      labels = c("no", "yes")
+    ),
+    gest_age_cat = factor(
+      gest_age_cat,
+      levels = c("Extremely preterm (≤28 week)", "Preterm (>28 week)")
+    ),
+    rop = factor(rop, levels = c(0, 1), labels = c("no", "yes")),
+    rop_binary = case_when(
+      rop == "no" ~ 0,
+      rop == "yes" ~ 1,
+      .default = NA
+    ),
+    packedcell_n = as.numeric(packedcell_n)
+  )
+
+# overview the clean data
+glimpse(df)
+
+```
+
+## descriptive analysis
+
+```{r}
+# vector of numerical variables
+num_var <- c(
+  "gest_age",
+  "weight_gr",
+  "intubation_days",
+  "nippv_days",
+  "packedcell_n",
+  "surfactant_cc",
+  "age_m_year",
+  "g_m",
+  "ab_m",
+  "apgar_1"
+)
+
+# loop to plot histograms for numerical variables
+for (variable in num_var) {
+  plot <- df |>
+    dplyr::select(!!sym(variable)) |>
+    filter(!is.na(!!sym(variable))) |>
+    ggplot(aes(x = !!sym(variable))) +
+    geom_histogram(fill = 'steelblue')
+
+  print(plot)
+}
+
+# loop to check the normality using shapiro test
+for (variable in num_var) {
+  result <- df |>
+    dplyr::select(!!sym(variable)) |>
+    filter(!is.na(!!sym(variable))) |>
+    shapiro_test(!!sym(variable))
+
+  print(result)
+}
+
+```
+
+## Table 1
+
+Newborn characteristics and morbidities.
+
+```{r}
+glimpse(df)
+
+# Table 1
+table1 <- df |>
+  select(
+    group,
+    gest_age,
+    gest_age_cat,
+    weight_gr,
+    gender,
+    apgar_1,
+    intubation_days,
+    nippv_days,
+    pphn,
+    bpd,
+    rds,
+    sepsis,
+    nec,
+    ivh,
+    packedcell_n,
+    surfactant_cc
+  ) |>
+  tbl_summary(
+    by = group,
+    missing = "no",
+
+    label = list(
+      gest_age ~ "Gestational age (wk)",
+      gest_age_cat ~ "Gestational age categories (wk)",
+      weight_gr ~ "Birth weight (g)",
+      gender ~ "Gender",
+      apgar_1 ~ "Apgar score at 1 min",
+      intubation_days ~ "Intubation (d)",
+      nippv_days ~ "NIPPV (d)",
+      pphn ~ "PPHN",
+      bpd ~ "BPD",
+      rds ~ "RDS",
+      sepsis ~ "Sepsis",
+      nec ~ "NEC",
+      ivh ~ "Grade III or IV IVH",
+      packedcell_n ~ "Number of packed cell transfusions",
+      surfactant_cc ~ "Surfactant (ml)"
+    ),
+
+    type = list(
+      packedcell_n ~ "continuous",
+      surfactant_cc ~ "continuous"
+    ),
+
+    statistic = list(
+      gest_age ~ "{mean} ({sd})",
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    digits = list(
+      gest_age ~ c(1, 1),
+      weight_gr ~ c(0, 0),
+      c(apgar_1, intubation_days, nippv_days, packedcell_n, surfactant_cc) ~ c(1, 1),
+      all_categorical() ~ c(0, 1)
+    ),
+  ) |>
+  modify_header(label = "**Variables**") |>
+  add_overall() |>
+  add_p() |>
+  bold_labels() |> 
+  # edit footnote
+  modify_footnote_header(
+     footnote = "Values are expressed as mean ± SD, No. (%) or median (Q1, Q3). Abbreviations: NIPPV, noninvasive positive pressure ventilation; PPHN, persistent pulmonary hypertension of the newborn; BPD, bronchopulmonary dysplasia; RDS, respiratory distress syndrome; NEC, necrotizing enterocolitis; IVH, intraventricular hemorrhage.",
+     columns = c("stat_0", "stat_1", "stat_2")
+  ) |> 
+  modify_caption("**Table 1.** Newborn Characteristics and Morbidities.")
+
+table1
+
+# save table
+saveRDS(table1, "data/table1.rds")
+
+```
+
+## Table 2
+
+Maternal Characteristics of Neonates.
+
+```{r}
+glimpse(df)
+
+# Table 2
+table2 <- df |>
+  select(
+    group,
+    age_m_year,
+    g_m,
+    ivf,
+    gdm,
+    preeclampsia,
+    ante_steriods
+  ) |>
+   tbl_summary(
+    by = group,
+    missing = "no",
+
+    label = list(
+      age_m_year ~ "Age (y)",
+      g_m ~ "Gestational number",
+      ivf ~ "IVF",
+      gdm ~ "GDM",
+      preeclampsia ~ "Pre-eclampsia",
+      ante_steriods ~ "Receipt of antenatal steroids"
+    ),
+
+    type = list(
+      g_m ~ "continuous"
+    ),
+
+    statistic = list(
+      age_m_year ~ "{mean} ({sd})",
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    digits = list(
+      age_m_year ~ c(1, 1),
+      g_m ~ c(1, 1),
+      all_categorical() ~ c(0, 1)
+    ),
+  ) |>
+  modify_header(label = "**Variables**") |>
+  add_overall() |>
+  add_p() |>
+  bold_labels() |> 
+  # edit footnote
+  modify_footnote_header(
+     footnote = "Values are expressed as mean ± SD, No. (%) or median (Q1, Q3). Abbreviations: IVF, in vitro fertilization; GDM, gestational diabetes mellitus.",
+     columns = c("stat_0", "stat_1", "stat_2")
+  ) |> 
+  modify_caption("**Table 2.** Maternal Characteristics of Neonates.")
+
+table2
+
+# save table
+saveRDS(table2, "data/table2.rds")
+
+```
+  
+## Table 3
+
+Details of retinopathy of prematurity examination between study groups.
+
+```{r}
+glimpse(df)
+
+# Table 3
+table3 <- df |>
+  select(
+    group,
+    rop,
+    rop_stage,
+    rop_zone,
+    plus,
+    therapy_need
+  ) |>
+  tbl_summary(
+    by = group,
+    missing = "no",
+
+    label = list(
+      rop ~ "ROP",
+      rop_stage ~ "ROP stage",
+      rop_zone ~ "ROP zone",
+      plus ~ "ROP plus",
+      therapy_need ~ "Treatment-requiring ROP (type 1 ROP)"
+    ),
+
+    statistic = list(
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    digits = list(
+      all_categorical() ~ c(0, 1)
+    ),
+  ) |>
+  modify_header(label = "**Variable**") |>
+  add_overall() |>
+  add_p() |>
+  bold_labels() |> 
+  # edit footnote
+  modify_footnote_header(
+     footnote = "Abbreviation: ROP, retinopathy of prematurity.",
+     columns = c("stat_0", "stat_1", "stat_2")
+  ) |> 
+  modify_caption("**Table 3.** Details of Retinopathy of Prematurity Examination Between Study Groups.")
+
+table3
+
+# save table
+saveRDS(table3, "data/table3.rds")
+
+```
+
+## Poisson regression analysis
+
+Univariable and multivariable Poisson regression analysis results on the presence of retinopathy of prematurity.
+
+```{r}
+glimpse(df)
+
+# Check missingness and reference levels first
+df |> count(rop_binary)
+levels(df$group)
+
+df_complete <- df |> filter(!is.na(rop_binary))
+df_complete |> count(rop_binary) 
+
+### Crude Poisson model ###
+poisson_crude <- glm(
+  rop_binary ~ group,
+  family = poisson(link = "log"),
+  data = df_complete
+)
+
+# Robust SEs
+coeftest(poisson_crude, vcov = vcovHC(poisson_crude, type = "HC1"))
+
+crude_rr <- coeftest(poisson_crude, vcov = vcovHC(poisson_crude, type = "HC1")) |>
+  broom::tidy() |>
+  mutate(
+    RR = round(exp(estimate), 2),
+    CI_low = round(exp(estimate - 1.96 * std.error), 2),
+    CI_high = round(exp(estimate + 1.96 * std.error), 2)
+  ) |> 
+    select(term, RR, CI_low, CI_high, p.value)
+
+crude_rr
+
+### Adjusted Poisson model ###
+poisson_adjusted <- glm(
+  rop_binary ~ group + gest_age + gender + weight_gr + apgar_1 +
+    intubation_days + nippv_days + packedcell_n + surfactant_cc,
+  family = poisson(link = "log"),
+  data = df_complete
+)
+
+# Check for convergence
+coeftest(poisson_adjusted, vcov = vcovHC(poisson_adjusted, type = "HC1"))
+
+adjusted_rr <- coeftest(poisson_adjusted, vcov = vcovHC(poisson_adjusted, type = "HC1")) |>
+  broom::tidy() |>
+  mutate(
+    RR = round(exp(estimate), 2),
+    CI_low = round(exp(estimate - 1.96 * std.error), 2),
+    CI_high = round(exp(estimate + 1.96 * std.error), 2)
+  ) |> 
+    select(term, RR, CI_low, CI_high, p.value)
+
+adjusted_rr
+
+```
+
+## Table 4
+
+Results of the Adjusted Multivariable Poisson Regression
+
+```{r}
+# adssign labels for regression results
+var_labels <- c(
+  `groupSildenafil-exposed` = "Sildenafil (sildenafil-exposed vs sildenafil-unexposed)",
+  gest_age = "Gestational age (wk)",
+  genderMale = "Sex (male vs female)",
+  weight_gr = "Birth weight (g)",
+  apgar_1 = "Apgar score at 1 min",
+  intubation_days = "Intubation days",
+  nippv_days = "NIPPV (d)",
+  packedcell_n = "Number of packed cell transfusions",
+  surfactant_cc = "Surfactant (ml)"
+)
+
+rr_table <- coeftest(poisson_adjusted, vcov = vcovHC(poisson_adjusted, type = "HC1")) |>
+  broom::tidy() |>
+  filter(term != "(Intercept)") |>
+  mutate(
+    RR = exp(estimate),
+    CI_low = exp(estimate - 1.96 * std.error),
+    CI_high = exp(estimate + 1.96 * std.error),
+    term = recode(term, !!!var_labels),
+    rr_ci = sprintf("%.2f (%.2f\u2013%.2f)", RR, CI_low, CI_high),
+    p_fmt = case_when(
+      p.value < 0.001 ~ "<0.001",
+      TRUE ~ sprintf("%.3f", p.value)
+    )
+  ) |>
+  select(term, rr_ci, p_fmt) |>
+  arrange(match(term, var_labels))
+
+table4 <- rr_table |>
+  gt() |>
+  cols_label(
+    term = "Variables",
+    rr_ci = "Adjusted Risk Ratio (95% CI)",
+    p_fmt = "p-value"
+  ) |>
+  tab_source_note(
+    source_note = "Abbreviations: NIPPV, noninvasive positive pressure ventilation; CI, confidence interval. Risk ratios were estimated by multivariable Poisson regression with robust (HC1 sandwich) variance."
+  ) |>
+  # bold column labels
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels(everything())
+  ) |>
+  # bold all variable names
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(columns = 1)
+  ) |>
+  cols_align(align = "center", columns = -term) |> 
+  # add caption
+  tab_caption("Table 4. Results of the Adjusted Multivariable Poisson Regression.")
+
+table4
+
+# save table
+saveRDS(table4, "data/table4.rds")
+
+```
